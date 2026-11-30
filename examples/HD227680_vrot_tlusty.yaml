@@ -1,0 +1,23 @@
+# SB1 with a TLUSTY model profile: fits vsini per line (or tie it), RV per epoch, amplitude = depth scale.
+input:
+  setup: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227680/HD227680_setup.txt
+  line_list: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227680/HD227680_line.lst
+  data_dir: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227680
+  outdir: results/HD227680_vrot
+  res_name: HD227680.res
+fit:
+  nstar: 1
+  vrot: true
+  use_err: true
+  clean: 5
+  rebin: true
+  tie_ampl: per_star              # common dilution for all lines of a star
+  tie_width: per_star             # common vsini for all lines of a star
+  resolution: 85000               # instrumental R (Gaussian LSF); omit for none
+  limb_darkening: 0.3
+  intrinsic:
+    kind: tlusty
+    grid_dir: /Users/hugues/DATABASES/ATM_MODELS/TLUSTY/BSTAR2006-MW
+    teff: [25000]
+    logg: [3.5]
+    medium: air                   # TLUSTY OSTAR/BSTAR wavelengths are in air (checked on line positions)

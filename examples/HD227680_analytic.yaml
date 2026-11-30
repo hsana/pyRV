@@ -1,0 +1,14 @@
+# SB1, Voigt/Gaussian lines, S/N-based errors, rebin by the setup-file 'smooth' column.
+input:
+  setup: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227680/HD227680_setup.txt
+  line_list: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227680/HD227680_line.lst
+  data_dir: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227680
+  outdir: results/HD227680_analytic
+  res_name: HD227680.res
+fit:
+  nstar: 1
+  use_err: true
+  clean: 5
+  rebin: true
+  overrides:                      # fix / free / bound / tie any parameter by name (glob patterns)
+    - {match: "fwhm_l:HBETA:1", min: 0.5}

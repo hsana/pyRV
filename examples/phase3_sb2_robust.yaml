@@ -1,0 +1,15 @@
+# SB2, robust defaults: automatic + user starting RVs (best kept), error calibration, cosmic-ray clipping.
+input:
+  setup: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227424/HD227424_setup.txt
+  line_list: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227424/HD227424_line.lst
+  data_dir: /Users/hugues/PROJECTS/OBJECTS/CygOB3/DATA/HD227424
+  outdir: results/HD227424_robust
+  res_name: HD227424.res
+fit:
+  nstar: 2
+  use_err: true
+  clean: 5
+  rebin: true
+  multi_start: true        # fit from the setup guesses and from the automatic ones, keep the lower chi2
+  noise: epoch_line        # calibrate the errors (fitted error scale per window)
+  clip_sigma: 5            # reject cosmic rays / outliers (robust sigma)
