@@ -39,9 +39,21 @@ def _legacy(a) -> int:
         from .mcmc import sample_rv_posteriors, write_rv_posteriors
         post = sample_rv_posteriors(res, nsteps=a.mcmc)
         write_rv_posteriors(res, post, os.path.join(outdir, res_name + ".rvpost.csv"))
+    if a.combofit:
+        _export(res, outdir, res_name, dict(instrument=a.combofit, time_reference=a.time_reference,
+                                            time_scale=a.time_scale, errors=a.combofit_errors,
+                                            target=tuple(a.target) if a.target else None,
+                                            time_format=a.time_format))
     from .results import format_report
     print(format_report(res, scaled_errors=not cfg.use_err))
     return 0
+
+
+def _export(res, outdir, res_name, kw):
+    from .results import export_combofit
+    base = os.path.join(outdir, res_name)
+    snippet = export_combofit(res, base + ".combofit.csv", yaml_file=base + ".combofit.yaml", **kw)
+    print("combofit table: %s.combofit.csv\ncombofit config entry (%s.combofit.yaml):\n%s" % (base, base, snippet))
 
 
 def _run(a) -> int:
@@ -57,6 +69,10 @@ def _run(a) -> int:
 
     res = run_fit(rel(inp["setup"]), rel(inp["line_list"]), cfg, data_dir=rel(inp.get("data_dir")),
                   outdir=rel(inp.get("outdir", "results")), res_name=inp.get("res_name", "result.res"))
+    out = d.pop("output", {}) or {}
+    if out.get("combofit"):
+        outdir, res_name = rel(inp.get("outdir", "results")), inp.get("res_name", "result.res")
+        _export(res, outdir, res_name, dict(out["combofit"]))
     from .results import format_report
     print(format_report(res, scaled_errors=not cfg.use_err))
     return 0
@@ -89,6 +105,15 @@ def main(argv=None) -> int:
     L.add_argument("--mcmc", type=int, default=0, metavar="NSTEPS",
                    help="after the fit, sample per-epoch RV posteriors with NSTEPS steps (writes <res>.rvpost.csv)")
     L.add_argument("--voigt-param", choices=["sum_eta", "components"], default="sum_eta")
+    L.add_argument("--combofit", metavar="INSTRUMENT",
+                   help="also write the RVs as a combofit table (<res>.combofit.csv + .yaml entry) for this instrument label")
+    L.add_argument("--time-reference", default="barycentric", choices=["barycentric", "heliocentric"],
+                   help="what the epoch times are (HJD = heliocentric, BJD = barycentric), for the combofit entry")
+    L.add_argument("--time-scale", default="tdb", help="time scale of the epoch times (tdb, utc, ...), for the combofit entry")
+    L.add_argument("--time-format", default=None, help="jd, mjd, rjd ... (default: guessed from the values)")
+    L.add_argument("--target", type=float, nargs=2, metavar=("RA_DEG", "DEC_DEG"),
+                   help="target coordinates, needed by combofit to convert heliocentric times to BJD_TDB")
+    L.add_argument("--combofit-errors", default="scaled", choices=["scaled", "formal"])
     L.add_argument("--ps", action="store_true"); L.add_argument("--pdf", action="store_true")
     L.set_defaults(fn=_legacy)
 

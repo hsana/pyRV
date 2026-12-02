@@ -24,7 +24,7 @@ meaningful:
 | Errors | formal errors, errors scaled by sqrt(chi2_red), fitted error scale per line or per window (`noise`) |
 | Robustness | outlier clipping (cosmic rays), automatic starting RVs, `multi_start` |
 | Posteriors | per-epoch RV posteriors and arbitrary parameter subsets (own ensemble sampler, no extra dependency) |
-| Output | RVmeas-style report, CSV tables (RVs, parameters, error scales, clipped pixels), multi-page PDF plots |
+| Output | RVmeas-style report, CSV tables (RVs, parameters, error scales, clipped pixels), multi-page PDF plots, RV table with pair covariances for [combofit](https://github.com/hsana/combofit) orbit fitting |
 
 ## Quick start
 
@@ -84,7 +84,7 @@ print(res.chi2_red)
 
 Done: the full RVmeas8 feature set, the Phase 2 error model and the first Phase 3 tools. Not done yet: PoWR and
 ATLAS grids, fitting Teff and log g, fitted macroturbulence, blended profiles (HeI 4026 + HeII 4025),
-barycentric correction from headers, orbit fitting (use combofit), batch runs. Details are in `PLAN.md`.
+barycentric correction from headers, batch runs. Orbits: export the RVs with `--combofit` and fit them with combofit. Details are in `PLAN.md`.
 
 ## License
 

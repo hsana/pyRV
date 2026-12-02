@@ -10,5 +10,6 @@ fit:
   use_err: true
   clean: 5
   rebin: true
+  voigt_param: components         # fwhm = Gaussian part, fwhm_l = Lorentzian part (the default sum_eta has fwhm and eta)
   overrides:                      # fix / free / bound / tie any parameter by name (glob patterns)
     - {match: "fwhm_l:HBETA:1", min: 0.5}

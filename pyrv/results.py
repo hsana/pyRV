@@ -185,3 +185,71 @@ def write_outputs(res: FitResult, res_file: str, scaled_errors: Optional[bool] =
             for s in range(res.model.ns):
                 row += ["%.5f" % rv[i, s], "%.5f" % e[i, s], "%.5f" % es[i, s]]
             fh.write(",".join(row) + "\n")
+
+
+def rv_covariance(res: FitResult):
+    """Covariance (km^2/s^2) between the RVs of star 1 and star 2 at each epoch, scaled like ``perr_scaled``
+    (times chi2_red).  NaN where it is not defined (SB1, tied or pegged RVs).  Primary and secondary velocities
+    fitted from the same spectrum are correlated, in blends strongly and negatively."""
+    m, ps = res.model, res.model.pset
+    out = np.full(m.ds.nspec, np.nan)
+    if m.ns != 2 or res.cov is None:
+        return out
+    scale2 = res.chi2 / res.dof if res.dof > 0 else 1.0
+    for e in range(m.ds.nspec):
+        i1, i2 = m.ix_rv[e, 0], m.ix_rv[e, 1]
+        c1, c2 = ps.free_col[i1], ps.free_col[i2]
+        if c1 >= 0 and c2 >= 0 and ps.root[i1] == i1 and ps.root[i2] == i2:
+            out[e] = res.cov[c1, c2] * scale2
+    return out
+
+
+def export_combofit(res: FitResult, csv_file: str, instrument: str = "SPEC", errors: str = "scaled",
+                    time_reference: str = "barycentric", time_scale: str = "tdb", orbit: str = "AB",
+                    yaml_file: Optional[str] = None, target=None, time_format: Optional[str] = None):
+    """Write the RVs as a combofit ``kind: pairs`` table (one row per epoch) and, optionally, the matching YAML
+    ``data:`` entry.  ``errors`` = 'scaled' (formal x sqrt(chi2_red), the honest choice) or 'formal'.  ``cov12`` is the
+    error covariance of the two stars' RVs of one spectrum (same scaling).  The time column is the epoch time as
+    read by pyrv: say in ``time_reference`` what it is ('barycentric' = BJD, 'heliocentric' = HJD; combofit then
+    needs the target coordinates, ``target=(ra_deg, dec_deg)``) and in ``time_scale`` its scale ('tdb', 'utc', ...); ``time_format`` is any combofit format
+    ('jd', 'mjd', 'rjd', ...), guessed when None."""
+    if errors not in ("scaled", "formal"):
+        raise ValueError("errors must be 'scaled' or 'formal'")
+    labels, hjd, rv, e, es = rv_table(res)
+    guessed = time_format is None
+    if guessed:             # 'jd' for full Julian dates, else 'mjd' (a reduced JD differs by 0.5 d: pass 'rjd' yourself)
+        time_format = "jd" if np.nanmedian(hjd) > 2.0e6 else "mjd"
+    err = es if errors == "scaled" else e
+    ns = res.model.ns
+    cov12 = rv_covariance(res)
+    if errors == "formal" and np.isfinite(cov12).any():
+        cov12 = cov12 / (res.chi2 / res.dof if res.dof > 0 else 1.0)
+    os.makedirs(os.path.dirname(os.path.abspath(csv_file)), exist_ok=True)
+    with open(csv_file, "w") as fh:
+        fh.write("t,rv1,err1,rv2,err2,cov12,epoch\n")
+        for i in range(len(labels)):
+            r2 = ("%.5f" % rv[i, 1]) if ns == 2 else "nan"
+            e2 = ("%.5f" % err[i, 1]) if ns == 2 else "nan"
+            c = ("%.6g" % cov12[i]) if np.isfinite(cov12[i]) else ""
+            fh.write("%.6f,%.5f,%.5f,%s,%s,%s,%s\n" % (hjd[i], rv[i, 0], err[i, 0], r2, e2, c, labels[i]))
+    time_blk = "{format: %s, scale: %s, reference: %s%s}" % (
+        time_format, time_scale, time_reference, "" if target is None or time_reference == "barycentric"
+        else ", target: [%.6f, %.6f]" % tuple(target))
+    snippet = (
+        "  - type: rv\n"
+        "    kind: pairs\n"
+        "    file: %s\n"
+        "    instrument: %s\n"
+        "    orbit: %s\n"
+        "    columns: {t: t, rv1: rv1, err1: err1, rv2: rv2, err2: err2, cov12: cov12}\n"
+        "    time: %s\n"
+        "    jitter: true\n" % (os.path.basename(csv_file), instrument, orbit, time_blk))
+    if time_reference != "barycentric" and target is None:
+        snippet = snippet.replace("    time: %s\n" % time_blk,
+                                  "    time: %s   # EDIT: add  target: [RA_deg, DEC_deg]  inside the braces\n" % time_blk)
+    if guessed:
+        snippet = snippet.replace("    jitter: true\n", "    jitter: true\n    # time format '%s' was guessed from the values (jd if > 2e6, else mjd): check it\n" % time_format)
+    if yaml_file:
+        with open(yaml_file, "w") as fh:
+            fh.write("# paste under 'data:' in the combofit configuration\n" + snippet)
+    return snippet

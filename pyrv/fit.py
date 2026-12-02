@@ -33,6 +33,7 @@ class FitResult:
     noise_scale: Optional[Dict[Tuple[int, int], float]] = None   # (line, epoch) -> cumulative error scale
     chi2_unscaled: Optional[float] = None                         # chi2 with the original sigmas
     clipped: Optional[list] = None                                # pixels rejected by the outlier clipping
+    cov: Optional[np.ndarray] = field(repr=False, default=None)  # (J^T J)^-1 over the free parameters (formal, pegged -> 0)
 
     @property
     def chi2_red(self):
@@ -127,4 +128,4 @@ def fit(model: Model, verbose: int = 0) -> FitResult:
         poorly[ps.free_idx] = np.isfinite(rng) & (err_free * scale > POORLY * rng)
     return FitResult(model, res.x, p, perr, perr * scale, chi2, dof, nfev, res.status, res.message,
                      at_bound, poorly, r, getattr(model, "noise_scale", None),
-                     chi2_unscaled if cfg.noise != "none" else None, getattr(model, "clipped", None))
+                     chi2_unscaled if cfg.noise != "none" else None, getattr(model, "clipped", None), cov)

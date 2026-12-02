@@ -11,11 +11,12 @@
 9. [Rotation mode with model atmospheres](#9-rotation-mode-with-model-atmospheres)
 10. [Output files](#10-output-files)
 11. [Posteriors with MCMC](#11-posteriors-with-mcmc)
-12. [Python API](#12-python-api)
-13. [Recipes](#13-recipes)
-14. [Comparing with IDL](#14-comparing-with-idl)
-15. [Performance](#15-performance)
-16. [Troubleshooting](#16-troubleshooting)
+12. [Exporting to combofit](#12-exporting-to-combofit)
+13. [Python API](#13-python-api)
+14. [Recipes](#14-recipes)
+15. [Comparing with IDL](#15-comparing-with-idl)
+16. [Performance](#16-performance)
+17. [Troubleshooting](#17-troubleshooting)
 
 ---
 
@@ -121,7 +122,7 @@ fit:
   noise: epoch_line
   clip_sigma: 5
   overrides:
-    - {match: "fwhm_l:HBETA:1", min: 0.5}
+    - {match: "fwhm:HBETA:1", min: 1.0}
 ```
 
 Relative paths in the file are taken relative to the configuration file. The keys of `fit:` are the fields of
@@ -156,8 +157,9 @@ Without `--myobj`, give `--in-f`, `--line-list`, `--data-dir`, `--outdir`, `--re
 | `--clip S` | outlier clipping at S robust sigmas (section 7) |
 | `--auto-init`, `--multi-start` | starting velocities (section 8) |
 | `--mcmc N` | per-epoch RV posteriors with N steps (section 11) |
+| `--combofit INSTR` | also write the RVs as a combofit table and entry (section 12); with `--time-format`, `--time-reference`, `--time-scale`, `--target RA DEC`, `--combofit-errors` |
 | `--voigt-param {sum_eta,components}` | Voigt parametrisation |
-| `--legacy` | reproduce the IDL conventions (section 14) |
+| `--legacy` | reproduce the IDL conventions (section 15) |
 | `--ps`, `--pdf` | write the plots |
 | `--ftol X` | convergence tolerance (default 1e-10) |
 
@@ -259,7 +261,7 @@ Rules in `overrides` are applied in order. Each has a `match` (a glob pattern on
 
 ```yaml
 overrides:
-  - {match: "fwhm_l:HBETA:1", min: 0.5}               # change a bound
+  - {match: "fwhm:HBETA:1", min: 1.0}                 # change a bound
   - {match: "ampl:HEII4541:2", fixed: true, value: 0.0}   # fix a parameter at a value
   - {match: "rv:*:2", min: -150, max: 250}            # all secondary RVs
   - {match: "fwhm:HEI4120:1", tie: "fwhm:HEI4026:1", factor: 1.0}   # tie to a master, times factor
@@ -380,6 +382,7 @@ For `res_name: OBJ.res` in `outdir`:
 | `OBJ.res.noise.csv` | error scale per line and epoch (when `noise` is on) |
 | `OBJ.res.clipped.csv` | rejected pixels (when `clip_sigma` is on): line, epoch, wavelength, flux, residual, robust z |
 | `OBJ.res.rvpost.csv` | RV posteriors (with `--mcmc`) |
+| `OBJ.res.combofit.csv`, `OBJ.res.combofit.yaml` | RVs as a combofit table and its configuration entry (with `--combofit`, section 12) |
 | `<LINE>.pdf` | one multi-page PDF per line: data (black), total model (red), star components, rest wavelength (dotted), clipped pixels |
 
 The report header gives chi2, degrees of freedom (real pixels only), chi2_red, and the number of free parameters.
@@ -408,13 +411,68 @@ print(post.names, post.median, post.std, post.ess)
 
 Cost is `nsteps × nwalkers` full-model evaluations, so keep the subset small.
 
-## 12. Python API
+## 12. Exporting to combofit
+
+[combofit](https://github.com/hsana/combofit) fits orbits to radial velocities (with astrometry, light curves and
+more). pyrv writes its RVs in the layout combofit reads as `kind: pairs`: one row per epoch with both stars.
+
+```bash
+pyrv legacy --myobj HD227424 --base /path/to/CygOB3 --sb2 --default --noise epoch_line \
+      --combofit HERMES --time-reference heliocentric --time-scale utc --target 307.5 41.3 --time-format mjd
+```
+
+This adds two files next to the report:
+
+* `OBJ.res.combofit.csv`: `t, rv1, err1, rv2, err2, cov12, epoch`
+* `OBJ.res.combofit.yaml`: the entry to paste under `data:` in the combofit configuration
+
+```yaml
+  - type: rv
+    kind: pairs
+    file: HD227424.res.combofit.csv
+    instrument: HERMES                 # its systemic velocity will be HERMES.gamma
+    orbit: AB
+    columns: {t: t, rv1: rv1, err1: err1, rv2: rv2, err2: err2, cov12: cov12}
+    time: {format: mjd, scale: utc, reference: heliocentric, target: [307.5, 41.3]}
+    jitter: true
+```
+
+What the table contains:
+
+* **Errors** are the scaled errors by default (formal error times sqrt(chi2_red)); `--combofit-errors formal` writes
+  the unscaled ones. With a noise model (`--noise`), chi2_red is 1 and the two are the same.
+* **`cov12`** (km²/s²) is the covariance between the star-1 and star-2 velocities of the same spectrum, taken from
+  the fit's covariance matrix and scaled like the errors. combofit whitens each pair with it. It is empty where it
+  is undefined (an RV at a bound, or tied).
+* **SB1**: `rv2`, `err2` are `nan`; combofit treats the epoch as primary only.
+* **Time**: the epoch times are written as pyrv read them, because pyrv does not know what they are. Tell combofit
+  with `--time-format` (`jd`, `mjd`, `rjd`, ...), `--time-reference` (`barycentric` for BJD, `heliocentric` for HJD)
+  and `--time-scale` (`tdb`, `utc`). The format is guessed if not given (`jd` above 2e6, else `mjd`; the entry then
+  carries a comment, and a reduced JD differs from an MJD by half a day, so say `rjd` yourself). Heliocentric times
+  need `--target RA DEC` in degrees so that combofit can convert to BJD_TDB; without it, the entry asks you to add
+  it. **Check this block before trusting an orbit: a wrong time format shifts every epoch.**
+* **Instrument label** (the argument of `--combofit`): one label per spectrograph. Give each instrument its own pyrv
+  run and entry, so that combofit fits a separate γ and jitter for each.
+
+From a YAML configuration, add to the file:
+
+```yaml
+output:
+  combofit: {instrument: HERMES, time_format: mjd, time_reference: heliocentric, time_scale: utc, target: [307.5, 41.3]}
+```
+
+From Python: `from pyrv.results import export_combofit; export_combofit(res, "rv.csv", instrument="HERMES", yaml_file="rv.yaml", ...)`.
+
+pyrv's line-to-line offsets (`dlam`) stay inside the pyrv fit; combofit sees only the final RVs. The error bars
+describe the line-fit noise only, so keep `jitter: true` in combofit to absorb epoch-to-epoch systematics.
+
+## 13. Python API
 
 ```python
 from pyrv import FitConfig, run_fit
 
 cfg = FitConfig(nstar=2, clean=5, rebin=True, multi_start=True, noise="epoch_line", clip_sigma=5,
-                overrides=[{"match": "fwhm_l:HBETA:1", "min": 0.5}])
+                overrides=[{"match": "fwhm:HBETA:1", "min": 1.0}])
 res = run_fit("obj_setup.txt", "obj_line.lst", cfg, data_dir="DATA/obj", outdir="results/obj", res_name="obj.res")
 ```
 
@@ -435,7 +493,7 @@ labels, hjd, rv, err, err_scaled = rv_table(res)        # arrays (nepoch, nstar)
 
 Fits without writing any file: omit `outdir`.
 
-## 13. Recipes
+## 14. Recipes
 
 **Standard SB2 run, robust:**
 
@@ -443,12 +501,12 @@ Fits without writing any file: omit `outdir`.
 fit: {nstar: 2, use_err: true, clean: 5, rebin: true, multi_start: true, noise: epoch_line, clip_sigma: 5}
 ```
 
-**SB1 with error spectra and a Lorentzian Balmer line that must not become too narrow:**
+**SB1 with a Balmer line whose width must not collapse** (the name must exist: with the default `sum_eta`, Voigt lines have `fwhm` and `eta`; `fwhm_l` exists only with `voigt_param: components`):
 
 ```yaml
 fit:
   nstar: 1
-  overrides: [{match: "fwhm_l:HBETA:1", min: 0.5}]
+  overrides: [{match: "fwhm:HBETA:1", min: 1.0}]
 ```
 
 **Twins with the same rotation:** `tie_width: both`, `tie_ampl: none`.
@@ -464,7 +522,7 @@ hundredths of Å are typical; larger ones suggest a wrong rest wavelength or a b
 **Compare two configurations:** use `chi2_unscaled` (printed as `chi2 with the original sigmas`) and the number of
 free parameters; do not compare reduced chi2 between runs with different noise models.
 
-## 14. Comparing with IDL
+## 15. Comparing with IDL
 
 `--legacy` (or `legacy: true`) reproduces the IDL conventions: the widths of the profiles, `c = 299792.5`,
 `σ = FWHM/2.3548`, IDL's equivalent widths and its float32 rebinning. With it, the Python model at the IDL
@@ -497,7 +555,7 @@ call in `FitConfig`.
 Differences you should expect without `--legacy`: other width conventions, honest degrees of freedom, different
 Voigt parametrisation, and lines without data dropped. See the README.
 
-## 15. Performance
+## 16. Performance
 
 Example: SB2, 16 epochs, 14 lines, 96 free parameters, 94 000 pixels.
 
@@ -511,7 +569,7 @@ Example: SB2, 16 epochs, 14 lines, 96 free parameters, 94 000 pixels.
 Rules of thumb: `rebin: true` reduces the pixel count; `ftol: 1e-8` is enough for exploratory work; `multi_start`
 doubles the time; MCMC cost scales with `nsteps × nwalkers`; plots take a few seconds per line.
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 | Symptom | Likely cause and fix |
 |---|---|
